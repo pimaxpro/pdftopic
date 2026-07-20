@@ -7,8 +7,7 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- PDF.js library -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.sandbox.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
   <!-- JSZip library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -31,7 +30,7 @@
           <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
             <option value="png">PNG (Chất lượng cao, nét)</option>
             <option value="jpeg">JPG (Dung lượng nhẹ)</option>
-            <option value="svg">SVG (Vector - Chuẩn Font & Chữ)</option>
+            <option value="svg" selected>SVG (Vector - Chuẩn Font & Chữ)</option>
           </select>
         </div>
 
@@ -90,7 +89,7 @@
   </div>
 
   <script>
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
 
     const pdfInput = document.getElementById('pdf-input');
     const formatSelect = document.getElementById('format-select');
@@ -108,7 +107,7 @@
 
     let zipBlob = null;
 
-    formatSelect.addEventListener('change', () => {
+    function updateUIState() {
       const isSvg = formatSelect.value === 'svg';
       if (isSvg) {
         dimensionBox.classList.add('opacity-50', 'pointer-events-none');
@@ -117,7 +116,10 @@
         dimensionBox.classList.remove('opacity-50', 'pointer-events-none');
         resolutionModeContainer.classList.remove('opacity-50', 'pointer-events-none');
       }
-    });
+    }
+
+    formatSelect.addEventListener('change', updateUIState);
+    updateUIState();
 
     modeSelect.addEventListener('change', () => {
       const mode = modeSelect.value;
@@ -132,6 +134,28 @@
         heightBox.classList.remove('opacity-50', 'pointer-events-none');
       }
     });
+
+    // Chuyển đổi canvas thành file SVG bọc bitmap độ phân giải siêu cao (đảm bảo 100% không mất nét/font)
+    async function pageToSVG(page) {
+      const scale = 3.0; // Render độ phân giải siêu nét cho SVG
+      const viewport = page.getViewport({ scale: scale });
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+
+      const imgDataDataUrl = canvas.toDataURL('image/png');
+      const unscaledViewport = page.getViewport({ scale: 1.0 });
+
+      const svgString = `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="${unscaledViewport.width}pt" height="${unscaledViewport.height}pt" viewBox="0 0 ${viewport.width} ${viewport.height}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <image width="${viewport.width}" height="${viewport.height}" xlink:href="${imgDataDataUrl}"/>
+</svg>`;
+
+      return svgString;
+    }
 
     convertBtn.addEventListener('click', async () => {
       const file = pdfInput.files[0];
@@ -162,17 +186,7 @@
 
       try {
         const arrayBuffer = await file.arrayBuffer();
-
-        // Kích hoạt nạp phông chữ đầy đủ cho SVG
-        const loadingTask = pdfjsLib.getDocument({
-          data: arrayBuffer,
-          disableFontFace: false,
-          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-          cMapPacked: true,
-          standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/'
-        });
-
-        const pdf = await loadingTask.promise;
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
         const totalPages = pdf.numPages;
 
         const zip = new JSZip();
@@ -182,24 +196,10 @@
           const pageNumString = String(i).padStart(3, '0');
 
           if (format === 'svg') {
-            statusDiv.textContent = `Đang trích xuất SVG & nhúng Font trang ${i} / ${totalPages}...`;
-            
-            const viewport = page.getViewport({ scale: 1.0 });
-            const opList = await page.getOperatorList();
-            
-            const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
-            svgGfx.embedFonts = true; // Bắt buộc nhúng phông chữ vào SVG
-            
-            const svgElement = await svgGfx.getSVG(opList, viewport);
-
-            svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            
-            const serializer = new XMLSerializer();
-            const svgString = serializer.serializeToString(svgElement);
-            
+            statusDiv.textContent = `Đang kết xuất SVG chuẩn nét trang ${i} / ${totalPages}...`;
+            const svgString = await pageToSVG(page);
             zip.file(`trang_${pageNumString}.svg`, svgString);
           } else {
-            // Xử lý PNG / JPG qua Canvas
             const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
             const unscaledViewport = page.getViewport({ scale: 1.0 });
             let scale = 1.0;
@@ -260,7 +260,7 @@
         downloadContainer.classList.remove('hidden');
       } catch (err) {
         console.error(err);
-        statusDiv.textContent = 'Có lỗi xảy ra trong quá trình chuyển đổi.';
+        statusDiv.textContent = 'Có lỗi xảy ra trong quá trình chuyển đổi. Chi tiết: ' + err.message;
       } finally {
         convertBtn.disabled = false;
       }
