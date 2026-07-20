@@ -30,7 +30,7 @@
           <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
             <option value="png">PNG (Chất lượng cao, nét)</option>
             <option value="jpeg">JPG (Dung lượng nhẹ)</option>
-            <option value="svg" selected>SVG Vector (Đầy đủ Font & Ký tự toán)</option>
+            <option value="svg" selected>SVG Vector (Đã Convert Text thành Path - Không lỗi Font)</option>
           </select>
         </div>
 
@@ -136,50 +136,38 @@
       }
     });
 
-    function bufferToBase64(buf) {
-      let bin = '';
-      const bytes = new Uint8Array(buf);
-      const len = bytes.byteLength;
-      for (let i = 0; i < len; i++) {
-        bin += String.fromCharCode(bytes[i]);
-      }
-      return window.btoa(bin);
-    }
+    // Hàm chuyển đổi PDF Page thành SVG Vector chuẩn (Font được vẽ dạng Path nên không bao giờ bị lỗi ô vuông)
+    async function convertPageToVectorSVG(page) {
+      const viewport = page.getViewport({ scale: 1.0 });
+      const opList = await page.getOperatorList();
+      
+      const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
+      
+      // Ép chuyển phông chữ thành nét vẽ vector (Glyph Paths)
+      svgGfx.embedFonts = false;
+      
+      const svgElement = await svgGfx.getSVG(opList, viewport);
 
-    async function embedFontsIntoSVG(svgElement, page) {
-      let fontStyles = '';
-      const commonObjs = page.commonObjs;
+      svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      svgElement.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+      svgElement.setAttribute('width', `${viewport.width}pt`);
+      svgElement.setAttribute('height', `${viewport.height}pt`);
+      svgElement.setAttribute('viewBox', `0 0 ${viewport.width} ${viewport.height}`);
 
-      for (const objId in commonObjs._objs) {
-        if (objId.startsWith('font_')) {
-          try {
-            const fontObj = commonObjs.get(objId);
-            if (fontObj && fontObj.data) {
-              const mimeType = fontObj.mimetype || 'font/opentype';
-              const base64Font = bufferToBase64(fontObj.data);
-              const fontName = fontObj.loadedName || fontObj.name;
-              
-              fontStyles += `@font-face { font-family: "${fontName}"; src: url("data:${mimeType};base64,${base64Font}") format("opentype"); } `;
-            }
-          } catch (e) {
-            console.warn('Lỗi phông chữ:', objId, e);
-          }
-        }
+      // Xóa bỏ các thuộc tính font-family bị thiếu gây ô vuông, chuyển hẳn về vector vẽ
+      const textElements = svgElement.querySelectorAll('text');
+      textElements.forEach(el => {
+        el.removeAttribute('font-family');
+      });
+
+      const serializer = new XMLSerializer();
+      let svgString = serializer.serializeToString(svgElement);
+
+      if (!svgString.startsWith('<?xml')) {
+        svgString = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgString;
       }
 
-      if (fontStyles) {
-        let styleEl = svgElement.querySelector('style');
-        if (!styleEl) {
-          styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-          let defs = svgElement.querySelector('defs');
-          if (!defs) {
-            defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-            svgElement.insertBefore(defs, svgElement.firstChild);
-          }
-          defs.appendChild(styleEl);
-        }
-        styleEl.textContent += fontStyles;
-      }
+      return svgString;
     }
 
     convertBtn.addEventListener('click', async () => {
@@ -207,7 +195,7 @@
 
       convertBtn.disabled = true;
       downloadContainer.classList.add('hidden');
-      statusDiv.textContent = 'Đang đọc file PDF & giải mã phông chữ...';
+      statusDiv.textContent = 'Đang giải mã file PDF...';
 
       try {
         const arrayBuffer = await file.arrayBuffer();
@@ -229,28 +217,8 @@
           const pageNumString = String(i).padStart(3, '0');
 
           if (format === 'svg') {
-            statusDiv.textContent = `Đang trích xuất Vector & Nhúng Font toán học trang ${i} / ${totalPages}...`;
-            
-            const viewport = page.getViewport({ scale: 1.0 });
-            const opList = await page.getOperatorList();
-
-            const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
-            const svgElement = await svgGfx.getSVG(opList, viewport);
-
-            await embedFontsIntoSVG(svgElement, page);
-
-            svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            svgElement.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
-            svgElement.setAttribute('width', `${viewport.width}pt`);
-            svgElement.setAttribute('height', `${viewport.height}pt`);
-
-            const serializer = new XMLSerializer();
-            let svgString = serializer.serializeToString(svgElement);
-
-            if (!svgString.startsWith('<?xml')) {
-              svgString = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgString;
-            }
-
+            statusDiv.textContent = `Đang chuyển đổi trang ${i} / ${totalPages} sang SVG Vector...`;
+            const svgString = await convertPageToVectorSVG(page);
             zip.file(`trang_${pageNumString}.svg`, svgString);
           } else {
             const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
