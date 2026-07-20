@@ -136,7 +136,6 @@
       }
     });
 
-    // Helper: Chuyển ArrayBuffer font sang Base64 Data URL
     function bufferToBase64(buf) {
       let bin = '';
       const bytes = new Uint8Array(buf);
@@ -147,12 +146,10 @@
       return window.btoa(bin);
     }
 
-    // Nhúng toàn bộ Font Data (Font subsets, LaTeX math fonts, Type1/TrueType) vào SVG dưới dạng Base64
     async function embedFontsIntoSVG(svgElement, page) {
       let fontStyles = '';
       const commonObjs = page.commonObjs;
 
-      // Duyệt qua danh sách các phông chữ đã nạp trong tài liệu
       for (const objId in commonObjs._objs) {
         if (objId.startsWith('font_')) {
           try {
@@ -162,15 +159,10 @@
               const base64Font = bufferToBase64(fontObj.data);
               const fontName = fontObj.loadedName || fontObj.name;
               
-              fontStyles += `
-                @font-face {
-                  font-family: "${fontName}";
-                  src: url("data:${mimeType};base64,${base64Font}") format("opentype");
-                }
-              `;
+              fontStyles += `@font-face { font-family: "${fontName}"; src: url("data:${mimeType};base64,${base64Font}") format("opentype"); } `;
             }
           } catch (e) {
-            console.warn('Lỗi khi nhúng phông chữ:', objId, e);
+            console.warn('Lỗi phông chữ:', objId, e);
           }
         }
       }
@@ -245,7 +237,6 @@
             const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
             const svgElement = await svgGfx.getSVG(opList, viewport);
 
-            // Bắt buộc nhúng tập tin phông chữ dạng Base64 để SVG hiển thị đầy đủ chữ/ký tự toán khi mở độc lập hoặc chèn vào ứng dụng khác
             await embedFontsIntoSVG(svgElement, page);
 
             svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -257,8 +248,7 @@
             let svgString = serializer.serializeToString(svgElement);
 
             if (!svgString.startsWith('<?xml')) {
-              svgString = '<?xml version="1.0" encoding="UTF-8"?>
-' + svgString;
+              svgString = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgString;
             }
 
             zip.file(`trang_${pageNumString}.svg`, svgString);
@@ -319,7 +309,7 @@
         statusDiv.textContent = 'Đang đóng gói file ZIP...';
         zipBlob = await zip.generateAsync({ type: 'blob' });
 
-        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang dạng ${format.toUpperCase()} (Đầy đủ phông chữ & ký tự toán).`;
+        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang dạng ${format.toUpperCase()}.`;
         downloadContainer.classList.remove('hidden');
       } catch (err) {
         console.error(err);
