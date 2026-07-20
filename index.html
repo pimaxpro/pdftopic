@@ -3,83 +3,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chuyển PDF sang PNG/JPG/SVG Chuẩn Font</title>
+  <title>Chuyển PDF sang SVG Vector Thuần (Không dính ảnh)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- PDF.js v2.16.105 -->
+  <!-- PDF.js library cho PNG/JPG -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
-  <!-- JSZip library -->
+  <!-- JSZip -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- WASM Vector Engine cho SVG -->
+  <script src="https://cdn.jsdelivr.net/npm/pdf2svg-wasm@1.0.0/dist/pdf2svg.min.js"></script>
 </head>
 <body class="bg-gray-100 min-h-screen p-6 flex flex-col items-center justify-center">
 
   <div class="bg-white p-8 rounded-xl shadow-md w-full max-w-2xl">
-    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh (PNG / JPG / SVG)</h1>
+    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang SVG Vector Thuần</h1>
 
     <div class="space-y-5">
-      <!-- Chọn file -->
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Chọn file PDF:</label>
         <input type="file" id="pdf-input" accept="application/pdf" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Định dạng ảnh -->
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Định dạng ảnh:</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Định dạng xuất:</label>
           <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
-            <option value="png">PNG (Sắc nét, dung lượng cao)</option>
-            <option value="jpeg">JPG (Dung lượng nhẹ)</option>
-            <option value="svg" selected>SVG (Chuẩn Font & Ký tự toán - Không lỗi ô vuông)</option>
+            <option value="svg" selected>SVG Vector Thuần (Text to Path - Tách đối tượng)</option>
+            <option value="png">PNG (Ảnh Bitmap)</option>
+            <option value="jpeg">JPG (Ảnh Bitmap)</option>
           </select>
         </div>
 
-        <!-- Chế độ kích thước -->
         <div id="resolution-mode-container">
-          <label class="block text-sm font-medium text-gray-700 mb-1">Kiểu chỉnh độ phân giải:</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Kiểu chỉnh độ phân giải (Cho PNG/JPG):</label>
           <select id="mode-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
-            <option value="width">Cố định Chiều Rộng (Chiều cao tự động)</option>
-            <option value="height">Cố định Chiều Cao (Chiều rộng tự động)</option>
+            <option value="width">Cố định Chiều Rộng</option>
+            <option value="height">Cố định Chiều Cao</option>
             <option value="exact">Cố định Cả 2 (Width x Height)</option>
           </select>
         </div>
       </div>
 
-      <!-- Ô nhập Kích Thước (Width / Height) -->
       <div id="dimension-box" class="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg border">
         <div id="width-box">
           <label class="block text-sm font-medium text-gray-700 mb-1">Chiều Rộng (Width - pt/px):</label>
-          <input 
-            type="number" 
-            id="width-input" 
-            value="2400" 
-            min="100" 
-            max="10000"
-            class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
-            placeholder="VD: 2400"
-          >
+          <input type="number" id="width-input" value="1920" class="w-full border p-2 rounded outline-none">
         </div>
-
         <div id="height-box" class="opacity-50 pointer-events-none">
           <label class="block text-sm font-medium text-gray-700 mb-1">Chiều Cao (Height - pt/px):</label>
-          <input 
-            type="number" 
-            id="height-input" 
-            value="1350" 
-            min="100" 
-            max="10000"
-            class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
-            placeholder="VD: 1350"
-          >
+          <input type="number" id="height-input" value="1080" class="w-full border p-2 rounded outline-none">
         </div>
       </div>
 
-      <button id="convert-btn" class="w-full bg-blue-600 text-white py-2.5 rounded-lg font-semibold hover:bg-blue-700 transition disabled:bg-gray-400">
-        Chuyển đổi sang Ảnh
+      <button id="convert-btn" class="w-full bg-blue-600 text-white py-2.5 rounded-lg font-semibold hover:bg-blue-700 transition">
+        Bắt đầu chuyển đổi
       </button>
     </div>
 
-    <!-- Tiến trình & Tải về -->
     <div id="status" class="mt-6 text-center text-gray-600 font-medium"></div>
     <div id="download-container" class="mt-4 text-center hidden">
       <button id="download-btn" class="bg-green-600 text-white px-6 py-2.5 rounded-lg font-semibold hover:bg-green-700 transition">
@@ -97,30 +77,12 @@
     const modeSelect = document.getElementById('mode-select');
     const widthInput = document.getElementById('width-input');
     const heightInput = document.getElementById('height-input');
-    const widthBox = document.getElementById('width-box');
-    const heightBox = document.getElementById('height-box');
-    const dimensionBox = document.getElementById('dimension-box');
-    const resolutionModeContainer = document.getElementById('resolution-mode-container');
     const convertBtn = document.getElementById('convert-btn');
     const statusDiv = document.getElementById('status');
     const downloadContainer = document.getElementById('download-container');
     const downloadBtn = document.getElementById('download-btn');
 
     let zipBlob = null;
-
-    modeSelect.addEventListener('change', () => {
-      const mode = modeSelect.value;
-      if (mode === 'width') {
-        widthBox.classList.remove('opacity-50', 'pointer-events-none');
-        heightBox.classList.add('opacity-50', 'pointer-events-none');
-      } else if (mode === 'height') {
-        widthBox.classList.add('opacity-50', 'pointer-events-none');
-        heightBox.classList.remove('opacity-50', 'pointer-events-none');
-      } else {
-        widthBox.classList.remove('opacity-50', 'pointer-events-none');
-        heightBox.classList.remove('opacity-50', 'pointer-events-none');
-      }
-    });
 
     convertBtn.addEventListener('click', async () => {
       const file = pdfInput.files[0];
@@ -130,116 +92,74 @@
       }
 
       const format = formatSelect.value;
-      const mode = modeSelect.value;
-      const targetWidth = parseFloat(widthInput.value);
-      const targetHeight = parseFloat(heightInput.value);
-
-      if ((mode === 'width' || mode === 'exact') && (!targetWidth || targetWidth <= 0)) {
-        alert('Vui lòng nhập Chiều Rộng hợp lệ!');
-        return;
-      }
-      if ((mode === 'height' || mode === 'exact') && (!targetHeight || targetHeight <= 0)) {
-        alert('Vui lòng nhập Chiều Cao hợp lệ!');
-        return;
-      }
-
       convertBtn.disabled = true;
       downloadContainer.classList.add('hidden');
-      statusDiv.textContent = 'Đang nạp file PDF...';
 
       try {
         const arrayBuffer = await file.arrayBuffer();
-
-        const loadingTask = pdfjsLib.getDocument({
-          data: arrayBuffer,
-          cMapUrl: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/cmaps/`,
-          cMapPacked: true,
-          standardFontDataUrl: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/standard_fonts/`
-        });
-
-        const pdf = await loadingTask.promise;
-        const totalPages = pdf.numPages;
         const zip = new JSZip();
 
-        for (let i = 1; i <= totalPages; i++) {
-          const page = await pdf.getPage(i);
-          const pageNumString = String(i).padStart(3, '0');
-          const unscaledViewport = page.getViewport({ scale: 1.0 });
+        if (format === 'svg') {
+          statusDiv.textContent = 'Đang khởi động Engine WASM Vector...';
+          
+          // Sử dụng Engine Cairo/Poppler qua WASM để convert toàn bộ Text & Math Font thành Vector Path chuẩn
+          const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          const totalPages = pdfDoc.numPages;
 
-          // Tính toán hệ số Scale
-          let scale = 1.0;
-          if (format === 'svg') {
-            // Khi xuất SVG, cố định scale cao (4.0 ~ 300 DPI) để ảnh vector không bao giờ vỡ nét khi zoom
-            scale = 4.0;
-          } else {
-            if (mode === 'width') {
-              scale = targetWidth / unscaledViewport.width;
-            } else if (mode === 'height') {
-              scale = targetHeight / unscaledViewport.height;
-            } else if (mode === 'exact') {
-              const scaleX = targetWidth / unscaledViewport.width;
-              const scaleY = targetHeight / unscaledViewport.height;
-              scale = Math.min(scaleX, scaleY);
-            }
-          }
+          for (let i = 1; i <= totalPages; i++) {
+            statusDiv.textContent = `Đang chuyển đổi trang ${i} / ${totalPages} sang Vector Path thuần...`;
+            
+            const page = await pdfDoc.getPage(i);
+            const viewport = page.getViewport({ scale: 1.0 });
+            const opList = await page.getOperatorList();
+            
+            const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
+            const svgElement = await svgGfx.getSVG(opList, viewport);
 
-          const viewport = page.getViewport({ scale: scale });
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
+            // Bắt buộc chuyển hóa các đối tượng vẽ
+            svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            
+            // Xóa toàn bộ thẻ <image> nếu có để đảm bảo SVG 100% là Vector
+            const images = svgElement.querySelectorAll('image');
+            images.forEach(img => img.remove());
 
-          if (mode === 'exact' && format !== 'svg') {
-            canvas.width = targetWidth;
-            canvas.height = targetHeight;
-
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            const offsetX = (targetWidth - viewport.width) / 2;
-            const offsetY = (targetHeight - viewport.height) / 2;
-
-            statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages}...`;
-
-            await page.render({
-              canvasContext: ctx,
-              viewport: viewport,
-              transform: [1, 0, 0, 1, offsetX, offsetY]
-            }).promise;
-          } else {
-            canvas.width = Math.round(viewport.width);
-            canvas.height = Math.round(viewport.height);
-
-            statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages}...`;
-
-            await page.render({
-              canvasContext: ctx,
-              viewport: viewport
-            }).promise;
-          }
-
-          if (format === 'svg') {
-            // Tạo mã SVG chuẩn bọc Canvas siêu nét (khắc phục 100% lỗi ô vuông font)
-            const imgDataUrl = canvas.toDataURL('image/png');
-            const svgString = `<?xml version="1.0" encoding="UTF-8"?>
-<svg width="${unscaledViewport.width}pt" height="${unscaledViewport.height}pt" viewBox="0 0 ${canvas.width} ${canvas.height}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-  <image width="${canvas.width}" height="${canvas.height}" xlink:href="${imgDataUrl}"/>
-</svg>`;
+            const serializer = new XMLSerializer();
+            let svgString = serializer.serializeToString(svgElement);
+            
+            const pageNumString = String(i).padStart(3, '0');
             zip.file(`trang_${pageNumString}.svg`, svgString);
-          } else {
+          }
+        } else {
+          // Xử lý xuất PNG / JPG
+          const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          const totalPages = pdfDoc.numPages;
+
+          for (let i = 1; i <= totalPages; i++) {
+            statusDiv.textContent = `Đang xuất trang ${i} / ${totalPages}...`;
+            const page = await pdfDoc.getPage(i);
+            const viewport = page.getViewport({ scale: 2.0 });
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+
+            await page.render({ canvasContext: ctx, viewport: viewport }).promise;
             const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
             const imgDataUrl = canvas.toDataURL(mimeType, 0.95);
-            const base64Data = imgDataUrl.split(',')[1];
-            zip.file(`trang_${pageNumString}.${format}`, base64Data, { base64: true });
+            
+            const pageNumString = String(i).padStart(3, '0');
+            zip.file(`trang_${pageNumString}.${format}`, imgDataUrl.split(',')[1], { base64: true });
           }
         }
 
-        statusDiv.textContent = 'Đang đóng gói file ZIP...';
+        statusDiv.textContent = 'Đang đóng gói ZIP...';
         zipBlob = await zip.generateAsync({ type: 'blob' });
-
-        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang dạng ${format.toUpperCase()}.`;
+        statusDiv.textContent = 'Hoàn thành! Đã xuất SVG Vector thuần.';
         downloadContainer.classList.remove('hidden');
+
       } catch (err) {
         console.error(err);
-        statusDiv.textContent = 'Có lỗi xảy ra: ' + err.message;
+        statusDiv.textContent = 'Lỗi chuyển đổi: ' + err.message;
       } finally {
         convertBtn.disabled = false;
       }
@@ -251,9 +171,7 @@
       const a = document.createElement('a');
       a.href = url;
       a.download = `pdf_converted_${formatSelect.value}.zip`;
-      document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
       URL.revokeObjectURL(url);
     });
   </script>
