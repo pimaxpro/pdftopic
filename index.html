@@ -1,1 +1,146 @@
 
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chuyển PDF sang PNG/JPG</title>
+  <!-- Tailwind CSS cho giao diện đơn giản, đẹp mắt -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PDF.js library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- JSZip library để nén file ZIP -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen p-6 flex flex-col items-center">
+
+  <div class="bg-white p-8 rounded-xl shadow-md w-full max-w-2xl">
+    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh (PNG/JPG)</h1>
+
+    <!-- Form điều khiển -->
+    <div class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Chọn file PDF:</label>
+        <input type="file" id="pdf-input" accept="application/pdf" class="w-full border p-2 rounded">
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Định dạng ảnh:</label>
+          <select id="format-select" class="w-full border p-2 rounded">
+            <option value="png">PNG (Sắc nét, dung lượng lớn)</option>
+            <option value="jpeg">JPG (Nhẹ, dung lượng nhỏ)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Độ phân giải (DPI / Scale):</label>
+          <select id="scale-select" class="w-full border p-2 rounded">
+            <option value="1">Tiêu chuẩn (72 DPI - Nhanh)</option>
+            <option value="1.5">Khá tốt (108 DPI)</option>
+            <option value="2" selected>Sắc nét (144 DPI - Khuyên dùng)</option>
+            <option value="3">Rất sắc nét (216 DPI - Nặng hơn)</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="convert-btn" class="w-full bg-blue-600 text-white py-2 rounded font-semibold hover:bg-blue-700 transition">
+        Chuyển đổi PDF
+      </button>
+    </div>
+
+    <!-- Tiến trình & Tải về -->
+    <div id="status" class="mt-6 text-center text-gray-600 font-medium"></div>
+    <div id="download-container" class="mt-4 text-center hidden">
+      <button id="download-btn" class="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition">
+        Tải file ZIP về
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // Thiết lập worker cho PDF.js
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const pdfInput = document.getElementById('pdf-input');
+    const formatSelect = document.getElementById('format-select');
+    const scaleSelect = document.getElementById('scale-select');
+    const convertBtn = document.getElementById('convert-btn');
+    const statusDiv = document.getElementById('status');
+    const downloadContainer = document.getElementById('download-container');
+    const downloadBtn = document.getElementById('download-btn');
+
+    let zipBlob = null;
+
+    convertBtn.addEventListener('click', async () => {
+      const file = pdfInput.files[0];
+      if (!file) {
+        alert('Vui lòng chọn file PDF trước!');
+        return;
+      }
+
+      const format = formatSelect.value;
+      const scale = parseFloat(scaleSelect.value);
+      
+      convertBtn.disabled = true;
+      downloadContainer.classList.add('hidden');
+      statusDiv.textContent = 'Đang đọc file PDF...';
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const totalPages = pdf.numPages;
+
+        const zip = new JSZip();
+        const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+
+        for (let i = 1; i <= totalPages; i++) {
+          statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages}...`;
+          
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: scale });
+
+          // Tạo canvas ẩn để dựng trang PDF
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+
+          // Lấy dữ liệu ảnh Base64
+          const imgDataUrl = canvas.toDataURL(mimeType, 0.92);
+          const base64Data = imgDataUrl.split(',')[1];
+
+          // Lưu vào ZIP
+          const pageNumString = String(i).padStart(3, '0');
+          zip.file(`trang_${pageNumString}.${format}`, base64Data, { base64: true });
+        }
+
+        statusDiv.textContent = 'Đang nén file ZIP...';
+        zipBlob = await zip.generateAsync({ type: 'blob' });
+
+        statusDiv.textContent = `Hoàn thành! Đã chuyển đổi ${totalPages} trang.`;
+        downloadContainer.classList.remove('hidden');
+      } catch (err) {
+        console.error(err);
+        statusDiv.textContent = 'Có lỗi xảy ra trong quá trình chuyển đổi.';
+      } finally {
+        convertBtn.disabled = false;
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      if (!zipBlob) return;
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pdf_images.zip';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
