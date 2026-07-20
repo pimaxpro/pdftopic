@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chuyển PDF sang PNG/JPG theo Kích Thước pt/px</title>
+  <title>Chuyển PDF sang PNG/JPG/SVG theo Kích Thước pt/px</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- PDF.js library -->
@@ -14,7 +14,7 @@
 <body class="bg-gray-100 min-h-screen p-6 flex flex-col items-center justify-center">
 
   <div class="bg-white p-8 rounded-xl shadow-md w-full max-w-2xl">
-    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh Theo Kích Thước (pt/px)</h1>
+    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh (PNG / JPG / SVG)</h1>
 
     <div class="space-y-5">
       <!-- Chọn file -->
@@ -30,11 +30,12 @@
           <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
             <option value="png">PNG (Chất lượng cao, nét)</option>
             <option value="jpeg">JPG (Dung lượng nhẹ)</option>
+            <option value="svg">SVG (Vector - Không vỡ nét)</option>
           </select>
         </div>
 
         <!-- Chế độ kích thước -->
-        <div>
+        <div id="resolution-mode-container">
           <label class="block text-sm font-medium text-gray-700 mb-1">Kiểu chỉnh độ phân giải:</label>
           <select id="mode-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
             <option value="width">Cố định Chiều Rộng (Chiều cao tự động)</option>
@@ -45,7 +46,7 @@
       </div>
 
       <!-- Ô nhập Kích Thước (Width / Height) -->
-      <div class="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg border">
+      <div id="dimension-box" class="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg border">
         <div id="width-box">
           <label class="block text-sm font-medium text-gray-700 mb-1">Chiều Rộng (Width - pt/px):</label>
           <input 
@@ -97,6 +98,8 @@
     const heightInput = document.getElementById('height-input');
     const widthBox = document.getElementById('width-box');
     const heightBox = document.getElementById('height-box');
+    const dimensionBox = document.getElementById('dimension-box');
+    const resolutionModeContainer = document.getElementById('resolution-mode-container');
     const convertBtn = document.getElementById('convert-btn');
     const statusDiv = document.getElementById('status');
     const downloadContainer = document.getElementById('download-container');
@@ -104,7 +107,19 @@
 
     let zipBlob = null;
 
-    // Bật / tắt các ô nhập tùy theo chế độ chọn kích thước
+    // Bật / tắt bảng kích thước khi chọn SVG (vì SVG tự co giãn vô hạn)
+    formatSelect.addEventListener('change', () => {
+      const isSvg = formatSelect.value === 'svg';
+      if (isSvg) {
+        dimensionBox.classList.add('opacity-50', 'pointer-events-none');
+        resolutionModeContainer.classList.add('opacity-50', 'pointer-events-none');
+      } else {
+        dimensionBox.classList.remove('opacity-50', 'pointer-events-none');
+        resolutionModeContainer.classList.remove('opacity-50', 'pointer-events-none');
+      }
+    });
+
+    // Điều khiển bật/tắt ô Width/Height theo chế độ
     modeSelect.addEventListener('change', () => {
       const mode = modeSelect.value;
       if (mode === 'width') {
@@ -131,13 +146,15 @@
       const targetWidth = parseFloat(widthInput.value);
       const targetHeight = parseFloat(heightInput.value);
 
-      if ((mode === 'width' || mode === 'exact') && (!targetWidth || targetWidth <= 0)) {
-        alert('Vui lòng nhập Chiều Rộng hợp lệ!');
-        return;
-      }
-      if ((mode === 'height' || mode === 'exact') && (!targetHeight || targetHeight <= 0)) {
-        alert('Vui lòng nhập Chiều Cao hợp lệ!');
-        return;
+      if (format !== 'svg') {
+        if ((mode === 'width' || mode === 'exact') && (!targetWidth || targetWidth <= 0)) {
+          alert('Vui lòng nhập Chiều Rộng hợp lệ!');
+          return;
+        }
+        if ((mode === 'height' || mode === 'exact') && (!targetHeight || targetHeight <= 0)) {
+          alert('Vui lòng nhập Chiều Cao hợp lệ!');
+          return;
+        }
       }
 
       convertBtn.disabled = true;
@@ -150,76 +167,85 @@
         const totalPages = pdf.numPages;
 
         const zip = new JSZip();
-        const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
 
         for (let i = 1; i <= totalPages; i++) {
           const page = await pdf.getPage(i);
-          
-          // Kích thước mặc định của trang PDF (100% scale = 1.0)
-          const unscaledViewport = page.getViewport({ scale: 1.0 });
-          let scale = 1.0;
-
-          // Tính toán hệ số scale cần thiết dựa trên kích thước pt/px nhập vào
-          if (mode === 'width') {
-            scale = targetWidth / unscaledViewport.width;
-          } else if (mode === 'height') {
-            scale = targetHeight / unscaledViewport.height;
-          } else if (mode === 'exact') {
-            const scaleX = targetWidth / unscaledViewport.width;
-            const scaleY = targetHeight / unscaledViewport.height;
-            // Lấy scale nhỏ hơn để đảm bảo trang vừa vặn khung hình mà không bị nén méo
-            scale = Math.min(scaleX, scaleY);
-          }
-
-          const viewport = page.getViewport({ scale: scale });
-
-          // Tạo Canvas
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-
-          if (mode === 'exact') {
-            canvas.width = targetWidth;
-            canvas.height = targetHeight;
-
-            // Đổ nền trắng cho toàn bộ khung ảnh
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // Căn giữa trang PDF trên khung canvas
-            const offsetX = (targetWidth - viewport.width) / 2;
-            const offsetY = (targetHeight - viewport.height) / 2;
-
-            statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages} (${targetWidth}x${targetHeight} pt)...`;
-
-            await page.render({
-              canvasContext: ctx,
-              viewport: viewport,
-              transform: [1, 0, 0, 1, offsetX, offsetY]
-            }).promise;
-          } else {
-            canvas.width = Math.round(viewport.width);
-            canvas.height = Math.round(viewport.height);
-
-            statusDiv.textContent = `Đang xuất trang ${i} / ${totalPages} (${canvas.width}x${canvas.height} pt)...`;
-
-            await page.render({
-              canvasContext: ctx,
-              viewport: viewport
-            }).promise;
-          }
-
-          // Lấy dữ liệu Base64
-          const imgDataUrl = canvas.toDataURL(mimeType, 0.95);
-          const base64Data = imgDataUrl.split(',')[1];
-
           const pageNumString = String(i).padStart(3, '0');
-          zip.file(`trang_${pageNumString}.${format}`, base64Data, { base64: true });
+
+          if (format === 'svg') {
+            statusDiv.textContent = `Đang trích xuất vector SVG trang ${i} / ${totalPages}...`;
+            
+            const viewport = page.getViewport({ scale: 1.0 });
+            const opList = await page.getOperatorList();
+            const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
+            const svgElement = await svgGfx.getSVG(opList, viewport);
+
+            // Đảm bảo SVG có chuẩn namespace XML
+            svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            
+            const serializer = new XMLSerializer();
+            const svgString = serializer.serializeToString(svgElement);
+            
+            zip.file(`trang_${pageNumString}.svg`, svgString);
+          } else {
+            // Xử lý PNG / JPG qua Canvas
+            const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+            const unscaledViewport = page.getViewport({ scale: 1.0 });
+            let scale = 1.0;
+
+            if (mode === 'width') {
+              scale = targetWidth / unscaledViewport.width;
+            } else if (mode === 'height') {
+              scale = targetHeight / unscaledViewport.height;
+            } else if (mode === 'exact') {
+              const scaleX = targetWidth / unscaledViewport.width;
+              const scaleY = targetHeight / unscaledViewport.height;
+              scale = Math.min(scaleX, scaleY);
+            }
+
+            const viewport = page.getViewport({ scale: scale });
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            if (mode === 'exact') {
+              canvas.width = targetWidth;
+              canvas.height = targetHeight;
+
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+              const offsetX = (targetWidth - viewport.width) / 2;
+              const offsetY = (targetHeight - viewport.height) / 2;
+
+              statusDiv.textContent = `Đang xuất trang ${i} / ${totalPages} (${targetWidth}x${targetHeight} pt)...`;
+
+              await page.render({
+                canvasContext: ctx,
+                viewport: viewport,
+                transform: [1, 0, 0, 1, offsetX, offsetY]
+              }).promise;
+            } else {
+              canvas.width = Math.round(viewport.width);
+              canvas.height = Math.round(viewport.height);
+
+              statusDiv.textContent = `Đang xuất trang ${i} / ${totalPages} (${canvas.width}x${canvas.height} pt)...`;
+
+              await page.render({
+                canvasContext: ctx,
+                viewport: viewport
+              }).promise;
+            }
+
+            const imgDataUrl = canvas.toDataURL(mimeType, 0.95);
+            const base64Data = imgDataUrl.split(',')[1];
+            zip.file(`trang_${pageNumString}.${format}`, base64Data, { base64: true });
+          }
         }
 
         statusDiv.textContent = 'Đang đóng gói file ZIP...';
         zipBlob = await zip.generateAsync({ type: 'blob' });
 
-        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang theo kích thước chuẩn.`;
+        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang dạng ${format.toUpperCase()}.`;
         downloadContainer.classList.remove('hidden');
       } catch (err) {
         console.error(err);
@@ -234,7 +260,7 @@
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'pdf_images_custom_resolution.zip';
+      a.download = `pdf_converted_${formatSelect.value}.zip`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
