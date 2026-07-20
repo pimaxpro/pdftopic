@@ -1,70 +1,102 @@
-
 <!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chuyển PDF sang PNG/JPG</title>
-  <!-- Tailwind CSS cho giao diện đơn giản, đẹp mắt -->
+  <title>Chuyển PDF sang PNG/JPG theo Kích Thước pt/px</title>
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- PDF.js library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <!-- JSZip library để nén file ZIP -->
+  <!-- JSZip library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
-<body class="bg-gray-100 min-h-screen p-6 flex flex-col items-center">
+<body class="bg-gray-100 min-h-screen p-6 flex flex-col items-center justify-center">
 
   <div class="bg-white p-8 rounded-xl shadow-md w-full max-w-2xl">
-    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh (PNG/JPG)</h1>
+    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Chuyển PDF sang Ảnh Theo Kích Thước (pt/px)</h1>
 
-    <!-- Form điều khiển -->
-    <div class="space-y-4">
+    <div class="space-y-5">
+      <!-- Chọn file -->
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Chọn file PDF:</label>
-        <input type="file" id="pdf-input" accept="application/pdf" class="w-full border p-2 rounded">
+        <input type="file" id="pdf-input" accept="application/pdf" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
       </div>
 
-      <div class="grid grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Định dạng ảnh -->
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Định dạng ảnh:</label>
-          <select id="format-select" class="w-full border p-2 rounded">
-            <option value="png">PNG (Sắc nét, dung lượng lớn)</option>
-            <option value="jpeg">JPG (Nhẹ, dung lượng nhỏ)</option>
+          <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="png">PNG (Chất lượng cao, nét)</option>
+            <option value="jpeg">JPG (Dung lượng nhẹ)</option>
           </select>
         </div>
 
+        <!-- Chế độ kích thước -->
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Độ phân giải (DPI / Scale):</label>
-          <select id="scale-select" class="w-full border p-2 rounded">
-            <option value="1">Tiêu chuẩn (72 DPI - Nhanh)</option>
-            <option value="1.5">Khá tốt (108 DPI)</option>
-            <option value="2" selected>Sắc nét (144 DPI - Khuyên dùng)</option>
-            <option value="3">Rất sắc nét (216 DPI - Nặng hơn)</option>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Kiểu chỉnh độ phân giải:</label>
+          <select id="mode-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="width">Cố định Chiều Rộng (Chiều cao tự động)</option>
+            <option value="height">Cố định Chiều Cao (Chiều rộng tự động)</option>
+            <option value="exact">Cố định Cả 2 (Width x Height)</option>
           </select>
         </div>
       </div>
 
-      <button id="convert-btn" class="w-full bg-blue-600 text-white py-2 rounded font-semibold hover:bg-blue-700 transition">
-        Chuyển đổi PDF
+      <!-- Ô nhập Kích Thước (Width / Height) -->
+      <div class="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg border">
+        <div id="width-box">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Chiều Rộng (Width - pt/px):</label>
+          <input 
+            type="number" 
+            id="width-input" 
+            value="1920" 
+            min="100" 
+            max="10000"
+            class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+            placeholder="VD: 1920"
+          >
+        </div>
+
+        <div id="height-box" class="opacity-50 pointer-events-none">
+          <label class="block text-sm font-medium text-gray-700 mb-1">Chiều Cao (Height - pt/px):</label>
+          <input 
+            type="number" 
+            id="height-input" 
+            value="1080" 
+            min="100" 
+            max="10000"
+            class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+            placeholder="VD: 1080"
+          >
+        </div>
+      </div>
+
+      <button id="convert-btn" class="w-full bg-blue-600 text-white py-2.5 rounded-lg font-semibold hover:bg-blue-700 transition disabled:bg-gray-400">
+        Chuyển đổi sang Ảnh
       </button>
     </div>
 
     <!-- Tiến trình & Tải về -->
     <div id="status" class="mt-6 text-center text-gray-600 font-medium"></div>
     <div id="download-container" class="mt-4 text-center hidden">
-      <button id="download-btn" class="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition">
+      <button id="download-btn" class="bg-green-600 text-white px-6 py-2.5 rounded-lg font-semibold hover:bg-green-700 transition">
         Tải file ZIP về
       </button>
     </div>
   </div>
 
   <script>
-    // Thiết lập worker cho PDF.js
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
     const pdfInput = document.getElementById('pdf-input');
     const formatSelect = document.getElementById('format-select');
-    const scaleSelect = document.getElementById('scale-select');
+    const modeSelect = document.getElementById('mode-select');
+    const widthInput = document.getElementById('width-input');
+    const heightInput = document.getElementById('height-input');
+    const widthBox = document.getElementById('width-box');
+    const heightBox = document.getElementById('height-box');
     const convertBtn = document.getElementById('convert-btn');
     const statusDiv = document.getElementById('status');
     const downloadContainer = document.getElementById('download-container');
@@ -72,16 +104,42 @@
 
     let zipBlob = null;
 
+    // Bật / tắt các ô nhập tùy theo chế độ chọn kích thước
+    modeSelect.addEventListener('change', () => {
+      const mode = modeSelect.value;
+      if (mode === 'width') {
+        widthBox.classList.remove('opacity-50', 'pointer-events-none');
+        heightBox.classList.add('opacity-50', 'pointer-events-none');
+      } else if (mode === 'height') {
+        widthBox.classList.add('opacity-50', 'pointer-events-none');
+        heightBox.classList.remove('opacity-50', 'pointer-events-none');
+      } else {
+        widthBox.classList.remove('opacity-50', 'pointer-events-none');
+        heightBox.classList.remove('opacity-50', 'pointer-events-none');
+      }
+    });
+
     convertBtn.addEventListener('click', async () => {
       const file = pdfInput.files[0];
       if (!file) {
-        alert('Vui lòng chọn file PDF trước!');
+        alert('Vui lòng chọn file PDF!');
         return;
       }
 
       const format = formatSelect.value;
-      const scale = parseFloat(scaleSelect.value);
-      
+      const mode = modeSelect.value;
+      const targetWidth = parseFloat(widthInput.value);
+      const targetHeight = parseFloat(heightInput.value);
+
+      if ((mode === 'width' || mode === 'exact') && (!targetWidth || targetWidth <= 0)) {
+        alert('Vui lòng nhập Chiều Rộng hợp lệ!');
+        return;
+      }
+      if ((mode === 'height' || mode === 'exact') && (!targetHeight || targetHeight <= 0)) {
+        alert('Vui lòng nhập Chiều Cao hợp lệ!');
+        return;
+      }
+
       convertBtn.disabled = true;
       downloadContainer.classList.add('hidden');
       statusDiv.textContent = 'Đang đọc file PDF...';
@@ -95,32 +153,73 @@
         const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
 
         for (let i = 1; i <= totalPages; i++) {
-          statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages}...`;
-          
           const page = await pdf.getPage(i);
+          
+          // Kích thước mặc định của trang PDF (100% scale = 1.0)
+          const unscaledViewport = page.getViewport({ scale: 1.0 });
+          let scale = 1.0;
+
+          // Tính toán hệ số scale cần thiết dựa trên kích thước pt/px nhập vào
+          if (mode === 'width') {
+            scale = targetWidth / unscaledViewport.width;
+          } else if (mode === 'height') {
+            scale = targetHeight / unscaledViewport.height;
+          } else if (mode === 'exact') {
+            const scaleX = targetWidth / unscaledViewport.width;
+            const scaleY = targetHeight / unscaledViewport.height;
+            // Lấy scale nhỏ hơn để đảm bảo trang vừa vặn khung hình mà không bị nén méo
+            scale = Math.min(scaleX, scaleY);
+          }
+
           const viewport = page.getViewport({ scale: scale });
 
-          // Tạo canvas ẩn để dựng trang PDF
+          // Tạo Canvas
           const canvas = document.createElement('canvas');
           const ctx = canvas.getContext('2d');
-          canvas.height = viewport.height;
-          canvas.width = viewport.width;
 
-          await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+          if (mode === 'exact') {
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
 
-          // Lấy dữ liệu ảnh Base64
-          const imgDataUrl = canvas.toDataURL(mimeType, 0.92);
+            // Đổ nền trắng cho toàn bộ khung ảnh
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Căn giữa trang PDF trên khung canvas
+            const offsetX = (targetWidth - viewport.width) / 2;
+            const offsetY = (targetHeight - viewport.height) / 2;
+
+            statusDiv.textContent = `Đang xử lý trang ${i} / ${totalPages} (${targetWidth}x${targetHeight} pt)...`;
+
+            await page.render({
+              canvasContext: ctx,
+              viewport: viewport,
+              transform: [1, 0, 0, 1, offsetX, offsetY]
+            }).promise;
+          } else {
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+
+            statusDiv.textContent = `Đang xuất trang ${i} / ${totalPages} (${canvas.width}x${canvas.height} pt)...`;
+
+            await page.render({
+              canvasContext: ctx,
+              viewport: viewport
+            }).promise;
+          }
+
+          // Lấy dữ liệu Base64
+          const imgDataUrl = canvas.toDataURL(mimeType, 0.95);
           const base64Data = imgDataUrl.split(',')[1];
 
-          // Lưu vào ZIP
           const pageNumString = String(i).padStart(3, '0');
           zip.file(`trang_${pageNumString}.${format}`, base64Data, { base64: true });
         }
 
-        statusDiv.textContent = 'Đang nén file ZIP...';
+        statusDiv.textContent = 'Đang đóng gói file ZIP...';
         zipBlob = await zip.generateAsync({ type: 'blob' });
 
-        statusDiv.textContent = `Hoàn thành! Đã chuyển đổi ${totalPages} trang.`;
+        statusDiv.textContent = `Hoàn thành! Đã xuất ${totalPages} trang theo kích thước chuẩn.`;
         downloadContainer.classList.remove('hidden');
       } catch (err) {
         console.error(err);
@@ -135,7 +234,7 @@
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'pdf_images.zip';
+      a.download = 'pdf_images_custom_resolution.zip';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
