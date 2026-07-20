@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chuyển PDF sang PNG/JPG/SVG theo Kích Thước pt/px</title>
+  <title>Chuyển PDF sang PNG/JPG/SVG</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- PDF.js library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.sandbox.min.js"></script>
   <!-- JSZip library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -30,7 +31,7 @@
           <select id="format-select" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none">
             <option value="png">PNG (Chất lượng cao, nét)</option>
             <option value="jpeg">JPG (Dung lượng nhẹ)</option>
-            <option value="svg">SVG (Vector - Không vỡ nét)</option>
+            <option value="svg">SVG (Vector - Chuẩn Font & Chữ)</option>
           </select>
         </div>
 
@@ -107,7 +108,6 @@
 
     let zipBlob = null;
 
-    // Bật / tắt bảng kích thước khi chọn SVG (vì SVG tự co giãn vô hạn)
     formatSelect.addEventListener('change', () => {
       const isSvg = formatSelect.value === 'svg';
       if (isSvg) {
@@ -119,7 +119,6 @@
       }
     });
 
-    // Điều khiển bật/tắt ô Width/Height theo chế độ
     modeSelect.addEventListener('change', () => {
       const mode = modeSelect.value;
       if (mode === 'width') {
@@ -163,7 +162,17 @@
 
       try {
         const arrayBuffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+        // Kích hoạt nạp phông chữ đầy đủ cho SVG
+        const loadingTask = pdfjsLib.getDocument({
+          data: arrayBuffer,
+          disableFontFace: false,
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/'
+        });
+
+        const pdf = await loadingTask.promise;
         const totalPages = pdf.numPages;
 
         const zip = new JSZip();
@@ -173,14 +182,16 @@
           const pageNumString = String(i).padStart(3, '0');
 
           if (format === 'svg') {
-            statusDiv.textContent = `Đang trích xuất vector SVG trang ${i} / ${totalPages}...`;
+            statusDiv.textContent = `Đang trích xuất SVG & nhúng Font trang ${i} / ${totalPages}...`;
             
             const viewport = page.getViewport({ scale: 1.0 });
             const opList = await page.getOperatorList();
+            
             const svgGfx = new pdfjsLib.SVGGraphics(page.commonObjs, page.objs);
+            svgGfx.embedFonts = true; // Bắt buộc nhúng phông chữ vào SVG
+            
             const svgElement = await svgGfx.getSVG(opList, viewport);
 
-            // Đảm bảo SVG có chuẩn namespace XML
             svgElement.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
             
             const serializer = new XMLSerializer();
